@@ -1,3 +1,4 @@
+import ctypes
 import os
 import re
 import struct
@@ -5,16 +6,18 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-import win32clipboard
-import win32con
 from pywinauto import Desktop
 
 from config import BASE_DIR
 
 RECIPIENT_FILE = BASE_DIR / "whatsapp_recipient.txt"
-WHATSAPP_START_WAIT_SECONDS = 10
-ATTACHMENT_PREVIEW_WAIT_SECONDS = 6
-AFTER_SEND_WAIT_SECONDS = 3
+WHATSAPP_START_WAIT_SECONDS = 12
+ATTACHMENT_PREVIEW_WAIT_SECONDS = 8
+AFTER_SEND_WAIT_SECONDS = 4
+
+CF_HDROP = 15
+GMEM_MOVEABLE = 0x0002
+GMEM_ZEROINIT = 0x0040
 
 
 def load_recipient() -> str:
@@ -23,27 +26,66 @@ def load_recipient() -> str:
             "Create whatsapp_recipient.txt beside main.py and put the "
             "recipient number in international format, e.g. 919876543210."
         )
-    digits = re.sub(r"\\D", "", RECIPIENT_FILE.read_text(encoding="utf-8"))
+    digits = re.sub(r"\D", "", RECIPIENT_FILE.read_text(encoding="utf-8"))
     if len(digits) < 10:
         raise ValueError("The WhatsApp recipient number does not look valid.")
     return digits
 
 
 def _copy_file_to_clipboard(path: Path) -> None:
-    """Place one file on the Windows clipboard as a CF_HDROP item."""
-    normalized = str(path.resolve())
-    payload = struct.pack("<IiiII", 20, 0, 0, 0, 1)
-    payload += (normalized + "\\0\\0").encode("utf-16le")
+    """Set a valid Windows CF_HDROP clipboard payload for one file."""
+    path = path.resolve()
+    if not path.is_file():
+        raise FileNotFoundError(path)
 
-    win32clipboard.OpenClipboard()
+    # DROPFILES header followed by a UTF-16LE, double-null-terminated path.
+    payload = struct.pack("<IiiII", 20, 0, 0, 0, 1)
+    payload += (str(path) + "\0\0").encode("utf-16le")
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+
+    kernel32.GlobalAlloc.restype = ctypes.c_void_p
+    kernel32.GlobalLock.argtypes = [ctypes.c_void_p]
+    kernel32.GlobalLock.restype = ctypes.c_void_p
+    kernel32.GlobalUnlock.argtypes = [ctypes.c_void_p]
+    kernel32.GlobalFree.argtypes = [ctypes.c_void_p]
+    user32.SetClipboardData.argtypes = [ctypes.c_uint, ctypes.c_void_p]
+    user32.SetClipboardData.restype = ctypes.c_void_p
+
+    handle = kernel32.GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, len(payload))
+    if not handle:
+        raise ctypes.WinError(ctypes.get_last_error())
+
+    locked = kernel32.GlobalLock(handle)
+    if not locked:
+        kernel32.GlobalFree(handle)
+        raise ctypes.WinError(ctypes.get_last_error())
+
+    ctypes.memmove(locked, payload, len(payload))
+    kernel32.GlobalUnlock(handle)
+
+    if not user32.OpenClipboard(None):
+        kernel32.GlobalFree(handle)
+        raise ctypes.WinError(ctypes.get_last_error())
+
     try:
-        win32clipboard.EmptyClipboard()
-        win32clipboard.SetClipboardData(win32con.CF_HDROP, payload)
+        if not user32.EmptyClipboard():
+            raise ctypes.WinError(ctypes.get_last_error())
+        if not user32.SetClipboardData(CF_HDROP, handle):
+            raise ctypes.WinError(ctypes.get_last_error())
+        # Ownership of the global memory moves to Windows after SetClipboardData.
+        handle = None
     finally:
-        win32clipboard.CloseClipboard()
+        user32.CloseClipboard()
+        if handle:
+            kernel32.GlobalFree(handle)
 
 
 def _copy_text_to_clipboard(value: str) -> None:
+    import win32clipboard
+    import win32con
+
     win32clipboard.OpenClipboard()
     try:
         win32clipboard.EmptyClipboard()
@@ -63,32 +105,30 @@ def _whatsapp_window():
 
 
 def _send_one_image(window, label: str, path: Path, captured_at: datetime) -> None:
-    """Attach one image, add its own caption, and submit it as one message."""
     caption_label = "KOL Fo update" if label == "FO" else "KOL IFo update"
     caption = f"{caption_label} {captured_at.strftime('%I:%M %p')}"
 
-    print(f"Preparing {label} image for WhatsApp...")
+    print(f"Attaching {label}: {path.name}")
     _copy_file_to_clipboard(path)
     window.set_focus()
+    time.sleep(1)
     window.type_keys("^v", set_foreground=True)
+    print(f"Waiting for WhatsApp to prepare the {label} image...")
     time.sleep(ATTACHMENT_PREVIEW_WAIT_SECONDS)
 
+    # Add the caption in the media preview before sending.
     _copy_text_to_clipboard(caption)
     window.type_keys("^v", set_foreground=True)
     time.sleep(1)
 
-    # Submit this image and its caption as an individual WhatsApp message.
+    print(f"Submitting {label} image to WhatsApp...")
     window.type_keys("{ENTER}", set_foreground=True)
     time.sleep(AFTER_SEND_WAIT_SECONDS)
-    print(f"{label} image send action submitted with caption: {caption}")
+    print(f"{label} send action submitted: {caption}")
 
 
 def send_images(results: dict) -> None:
-    """Send FO and IFO screenshots as two separately captioned WhatsApp messages.
-
-    WhatsApp Desktop does not expose a reliable delivery receipt to this script.
-    A successful return means both send actions were submitted, not delivery confirmed.
-    """
+    """Send FO and IFO as separate, individually captioned WhatsApp images."""
     paths = {}
     for label in ("FO", "IFO"):
         if label not in results:
@@ -110,10 +150,13 @@ def send_images(results: dict) -> None:
         )
 
     window.set_focus()
-    time.sleep(1)
-
+    time.sleep(2)
     captured_at = datetime.now().astimezone()
+
     _send_one_image(window, "FO", paths["FO"], captured_at)
     _send_one_image(window, "IFO", paths["IFO"], captured_at)
 
-    print("Both individually captioned WhatsApp send actions were submitted.")
+    print(
+        "Both WhatsApp send actions were submitted. "
+        "Check the chat to confirm that both images arrived."
+    )

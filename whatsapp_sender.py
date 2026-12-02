@@ -61,7 +61,7 @@ def _copy_file_to_clipboard(path: Path) -> None:
             raise ctypes.WinError(ctypes.get_last_error())
         if not user32.SetClipboardData(CF_HDROP, handle):
             raise ctypes.WinError(ctypes.get_last_error())
-        handle = None  # Windows owns the handle after successful SetClipboardData.
+        handle = None
     finally:
         user32.CloseClipboard()
         if handle:
@@ -91,25 +91,38 @@ def _whatsapp_window():
 
 
 def _open_group_chat(window) -> None:
-    """Search WhatsApp's left chat list for the exact configured group title."""
-    print(f"Searching WhatsApp chats for group: {GROUP_NAME}")
+    """Search the chat list, then click the first exact group result row."""
     window.set_focus()
     time.sleep(1)
 
-    # Search box position in the standard Windows WhatsApp Desktop layout.
-    # Search and select the first exact-title match returned by WhatsApp.
-    window.click_input(coords=(210, 118))
+    rect = window.rectangle()
+    width = rect.width()
+    height = rect.height()
+    if width < 700 or height < 500:
+        raise RuntimeError(
+            f"WhatsApp window is too small for safe group navigation: {width}x{height}. "
+            "Maximize WhatsApp and try again."
+        )
+
+    # Relative positions based on the supplied WhatsApp screenshot:
+    # search field is around 29% of window width and 13.5% of height.
+    search_x = int(width * 0.29)
+    search_y = int(height * 0.135)
+    window.click_input(coords=(search_x, search_y))
     time.sleep(0.5)
     window.type_keys("^a", set_foreground=True)
     _copy_text_to_clipboard(GROUP_NAME)
     window.type_keys("^v", set_foreground=True)
     time.sleep(GROUP_SEARCH_WAIT_SECONDS)
-    window.type_keys("{ENTER}", set_foreground=True)
-    time.sleep(2)
-    print(
-        f"Group search submitted for '{GROUP_NAME}'. "
-        "Verify the group header during the first test run."
-    )
+
+    # In the supplied screenshot, the first result under "Chats" is the
+    # exact group. Click its row rather than pressing Enter (which did not
+    # open the chat reliably on this WhatsApp build).
+    result_x = int(width * 0.24)
+    result_y = int(height * 0.29)
+    print(f"Clicking the '{GROUP_NAME}' search result...")
+    window.click_input(coords=(result_x, result_y))
+    time.sleep(3)
 
 
 def _send_one_image(window, label: str, path: Path, captured_at: datetime) -> None:
@@ -128,10 +141,10 @@ def _send_one_image(window, label: str, path: Path, captured_at: datetime) -> No
     window.type_keys("^v", set_foreground=True)
     time.sleep(1)
 
-    print(f"Submitting {label} image to WhatsApp group...")
+    print(f"Submitting {label} image to WhatsApp...")
     window.type_keys("{ENTER}", set_foreground=True)
     time.sleep(AFTER_SEND_WAIT_SECONDS)
-    print(f"{label} send action submitted with caption: {caption}")
+    print(f"{label} send action submitted: {caption}")
 
 
 def send_images(results: dict) -> None:
@@ -146,11 +159,9 @@ def send_images(results: dict) -> None:
         paths[label] = path
 
     print(f"Opening WhatsApp Desktop for group '{GROUP_NAME}'...")
-    # Launch the app if it is not already running; then locate the group by name.
     try:
         os.startfile("whatsapp://")
     except OSError:
-        # It may already be open; window detection below determines availability.
         pass
     time.sleep(WHATSAPP_START_WAIT_SECONDS)
 

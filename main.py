@@ -4,6 +4,7 @@ from apscheduler.schedulers.blocking import BlockingScheduler
 
 from config import LOG_DIR, LOG_FILE, SCHEDULE_MINUTE
 from screenshot import capture_all
+from whatsapp_sender import send_images
 
 LOG_DIR.mkdir(parents=True, exist_ok=True)
 logging.basicConfig(
@@ -14,8 +15,8 @@ logging.basicConfig(
 
 
 def run_cycle():
-    """Run one complete report cycle (currently captures FO and IFO screenshots)."""
-    logging.info("Starting screenshot cycle")
+    """Capture FO and IFO, then submit both screenshots to WhatsApp."""
+    logging.info("Starting report cycle")
     try:
         results = capture_all()
         for label, item in results.items():
@@ -23,29 +24,31 @@ def run_cycle():
                 "%s screenshot saved: %s | final URL: %s",
                 label, item["path"], item["final_url"]
             )
-        logging.info("Screenshot cycle completed")
-        print("Update capture completed successfully.")
+
+        send_images(results)
+        logging.info("WhatsApp send action submitted for FO and IFO screenshots")
+        print("Update cycle completed: screenshots captured and WhatsApp send submitted.")
         return True
     except Exception:
-        logging.exception("Screenshot cycle failed")
-        print("Screenshot cycle failed. Check logs/reporter.log")
+        logging.exception("Report cycle failed")
+        print("Report cycle failed. Check logs/reporter.log")
         return False
 
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Instawork hourly dashboard screenshot reporter"
+        description="Instawork hourly dashboard screenshot and WhatsApp reporter"
     )
     parser.add_argument(
         "command",
         nargs="?",
         choices=["update"],
-        help="Capture both dashboards immediately (manual update)",
+        help="Capture both dashboards and send the update immediately",
     )
     parser.add_argument(
         "--once",
         action="store_true",
-        help="Capture both dashboards once, then exit (legacy alias)",
+        help="Run one complete capture-and-send cycle, then exit (legacy alias)",
     )
     args = parser.parse_args()
 
@@ -58,13 +61,13 @@ def main():
         run_cycle,
         "cron",
         minute=SCHEDULE_MINUTE,
-        id="hourly_capture",
+        id="hourly_report",
         max_instances=1,
         coalesce=True,
     )
     print(
-        "Hourly screenshot scheduler running. "
-        "It will also capture once immediately. Keep this PC awake and online. Ctrl+C to stop."
+        "Hourly capture + WhatsApp scheduler running. "
+        "It also runs once immediately. Keep this PC awake, unlocked, and online. Ctrl+C to stop."
     )
     run_cycle()
     try:

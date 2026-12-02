@@ -1,0 +1,25 @@
+INSTAWORK AUTO REPORTER — QUICK START
+
+1. Install Python 3.11+ and Google Chrome.
+2. In CMD inside this folder, run:
+   py -m venv .venv
+   .venv\Scripts\activate
+   pip install -r requirements.txt
+   playwright install chromium
+
+3. Save your work and close ALL Chrome windows and background processes.
+4. Run:
+   python setup_profile.py
+
+5. Test:
+   python main.py --once
+
+If inventory asks for authentication, complete the approved company login in the automation browser window.
+
+6. Start hourly captures:
+   python main.py
+
+Keep the PC awake, powered on, and connected. Stop with Ctrl+C.
+
+WhatsApp sending is a later milestone. Never commit/share browser profile data,
+cookies, tokens, screenshots, or credentials.

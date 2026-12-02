@@ -2,46 +2,60 @@
 
 Capture full-page screenshots of the Kolhapur FO and IFO inventory dashboards using a dedicated persistent Chrome profile.
 
-## Targets
+## Dashboard targets
 - FO: https://inventorydb-eta.vercel.app/attention?type=&role=FO&city=Kolhapur
 - IFO: https://inventorydb-eta.vercel.app/attention?type=&role=IFO&city=Kolhapur
 
 ## Requirements
-Windows 10/11, Python 3.11+, Chrome, and company-approved dashboard access.
+Windows 10/11, Python 3.11+, Google Chrome, and company-approved dashboard access.
 
 ## Install
-```bat
+\`\`\`bat
 py -m venv .venv
 .venv\Scripts\activate
 pip install -r requirements.txt
 playwright install chromium
-```
+\`\`\`
 
-## Prepare the automation profile
-This project copies Chrome Profile 1 into a dedicated automation directory. Save your work and close every Chrome window, including background processes, then run:
+## Create and sign into the dedicated automation profile
 
-```bat
+This version creates a brand-new Chrome user-data directory. It does NOT copy
+your everyday office Chrome profile and does not modify it.
+
+Run:
+\`\`\`bat
 python setup_profile.py
-```
+\`\`\`
 
-The copied session may require you to complete normal company-approved Google/Okta sign-in once in the automation browser. The original Chrome profile is not modified.
+A separate Chrome window opens using \`automation_user_data/\`. Complete the
+normal company-approved Okta sign-in and verify that the FO dashboard loads.
+Then close that Chrome window completely. The login session is stored in the
+dedicated automation profile for subsequent runs.
 
-## Test once
-```bat
+If the login flow requires additional company approval or device verification,
+complete it normally. Do not put passwords, OTPs, cookies, or tokens in code.
+
+## Test screenshots once
+\`\`\`bat
 python main.py --once
-```
+\`\`\`
 
-Screenshots are stored locally under `screenshots/FO/` and `screenshots/IFO/`. Check that each final page URL is the dashboard, not a login redirect.
+Screenshots are saved locally under \`screenshots/FO/\` and \`screenshots/IFO/\`.
+Verify that both captures show the dashboards rather than a login page.
 
 ## Run hourly
-```bat
+\`\`\`bat
 python main.py
-```
+\`\`\`
 
-Captures immediately, then every hour at minute 00 using Windows local time. Keep the PC awake, powered on, and online. Stop with Ctrl+C.
+Captures immediately, then every hour at minute 00 using Windows local time.
+Keep the PC awake, powered on, and online. Stop with Ctrl+C.
 
 ## WhatsApp
-WhatsApp Desktop delivery is not included yet; it will be added after validating screenshot capture and an approved group delivery method.
+WhatsApp Desktop delivery is not implemented yet. It will be added after
+screenshot capture is verified and an approved group-delivery method is selected.
 
 ## Security
-Never commit `automation_user_data/`, browser cookies, passwords, OTPs, screenshots, or tokens. Browser state and runtime output are excluded by `.gitignore`. Follow company data handling policy.
+Never commit \`automation_user_data/\`, browser cookies, passwords, OTPs,
+screenshots, or tokens. Runtime data is excluded by .gitignore. Share reports
+only with an approved company destination and follow company data-handling policy.

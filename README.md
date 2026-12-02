@@ -37,6 +37,28 @@ python main.py --once
 Screenshots are saved under `screenshots/FO/` and `screenshots/IFO/` with
 a date/time watermark. Verify both captures show the dashboards, not a login page.
 
+## Manual update command
+Run this whenever you want an update between the hourly runs:
+```bat
+python main.py update
+```
+
+This immediately runs the same FO + IFO screenshot capture cycle and exits.
+It does not change or reset the hourly schedule. The older `--once` command
+continues to work as an alias.
+
+**Current status:** this command currently captures and saves the two screenshots.
+WhatsApp attachment/message delivery has not yet been integrated, so it does
+not send anything to WhatsApp yet.
+
+## Run hourly screenshots
+```bat
+python main.py
+```
+
+Captures immediately, then every hour at minute 00 using Windows local time.
+Keep the PC awake, powered on, and online. Stop with Ctrl+C.
+
 ## WhatsApp Desktop recipient-chat test
 
 WhatsApp sending is not enabled yet. First, test that Windows can open the
@@ -53,16 +75,7 @@ python whatsapp_test.py
 ```
 
 The test opens the recipient chat and prints WhatsApp UI Automation controls.
-It does not send any message or attach any files. Review the output before
-enabling message sending in a later step.
-
-## Run hourly screenshots
-```bat
-python main.py
-```
-
-Captures immediately, then every hour at minute 00 using Windows local time.
-Keep the PC awake, powered on, and online. Stop with Ctrl+C.
+It does not send any message or attach any files.
 
 ## Security
 Never commit `automation_user_data/`, browser cookies, passwords, OTPs,

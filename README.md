@@ -1,6 +1,6 @@
 # Instawork Auto Reporter
 
-Capture full-page screenshots of the Kolhapur FO and IFO inventory dashboards, add a date/time watermark, and submit both images to a configured WhatsApp Desktop chat.
+Capture full-page screenshots of the Kolhapur FO and IFO inventory dashboards, add date/time watermarks, and send each image as a separately captioned message to the WhatsApp group **IM Team - Core**.
 
 ## Dashboard targets
 - FO: https://inventorydb-eta.vercel.app/attention?type=&role=FO&city=Kolhapur
@@ -24,54 +24,39 @@ Run:
 python setup_profile.py
 ```
 
-A separate Chrome window opens using `automation_user_data/`. Complete the
-normal company-approved Okta sign-in and verify that the FO dashboard loads.
-Then close that Chrome window and press Enter in the setup terminal.
+Complete the normal company-approved Okta sign-in in the dedicated Chrome profile, verify the dashboard, close Chrome, and press Enter in the setup terminal.
 
-## Configure the WhatsApp recipient
+## WhatsApp destination
 
-Create a local file named `whatsapp_recipient.txt` beside `main.py`.
-Put the recipient number in international format, digits only. For the self-chat
-test, use your own number, for example `919876543210`.
+The sender now searches WhatsApp Desktop for the group named **IM Team - Core** and opens the matching chat. The personal-number file `whatsapp_recipient.txt` is no longer used by the group sender.
 
-This file is excluded from Git. Never commit it. The sender opens the number
-configured in this file using the WhatsApp Desktop `whatsapp://` link.
+The group name is configured near the top of `whatsapp_sender.py` as `GROUP_NAME`.
 
-## Run a manual update
+## Manual update
 
 ```bat
 python main.py update
 ```
 
-The command captures FO and IFO, adds date/time watermarks, then pastes both
-image files into the configured WhatsApp chat and submits them with a timestamped
-caption. The older `python main.py --once` command does the same thing.
+Captures FO and IFO, adds watermarks, then sends two separate image messages:
+- `KOL Fo update HH:MM AM/PM`
+- `KOL IFo update HH:MM AM/PM`
 
-## Run hourly
+## Hourly mode
 
 ```bat
 python main.py
 ```
 
-Runs one report immediately, then every hour at minute 00 using Windows local
-time. Manual `update` commands run in a separate process and do not reset the
-hourly schedule.
+Runs once immediately and then every hour at minute 00. Manual `update` commands do not reset the hourly schedule.
 
-## Important operating notes
+## First group test and operating notes
 
-- Keep WhatsApp Desktop signed in, the PC awake, unlocked, and online.
-- This uses Windows desktop UI/clipboard automation, not the official WhatsApp
-  Business API. UI changes or focus issues can interrupt sending.
-- WhatsApp Desktop does not provide this script with a reliable delivery
-  receipt. A successful run means the send action was submitted; verify the
-  first test in the chat before relying on unattended runs.
-- The app must remain available in the interactive Windows session. This is
-  not a reliable service when Windows is logged out, locked, asleep, or at the
-  sign-in screen.
-- Use only a company-approved recipient/chat and follow dashboard data-sharing
-  policy.
+- For the first run, watch WhatsApp and verify that the header says **IM Team - Core** before the images are sent. The desktop app's chat search is UI automation and can be affected by layout or app updates.
+- Keep WhatsApp Desktop signed in, and keep Windows awake, unlocked, and online.
+- This uses Windows desktop UI/clipboard automation, not the official WhatsApp Business API. A successful script run means the send action was submitted, not that delivery was independently confirmed.
+- Only share dashboard screenshots with an approved company group and follow company data-handling policy.
 
 ## Security
 
-Never commit `automation_user_data/`, browser cookies, passwords, OTPs,
-screenshots, logs, or `whatsapp_recipient.txt`.
+Never commit `automation_user_data/`, browser cookies, passwords, OTPs, screenshots, logs, or `whatsapp_recipient.txt`.

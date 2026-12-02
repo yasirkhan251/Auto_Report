@@ -12,6 +12,7 @@ from config import BASE_DIR
 GROUP_NAME = "IM Team - Core"
 WHATSAPP_START_WAIT_SECONDS = 8
 GROUP_SEARCH_WAIT_SECONDS = 3
+GROUP_OPEN_WAIT_SECONDS = 3
 ATTACHMENT_PREVIEW_WAIT_SECONDS = 8
 AFTER_SEND_WAIT_SECONDS = 4
 
@@ -31,7 +32,6 @@ def _copy_file_to_clipboard(path: Path) -> None:
 
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
     user32 = ctypes.WinDLL("user32", use_last_error=True)
-
     kernel32.GlobalAlloc.restype = ctypes.c_void_p
     kernel32.GlobalLock.argtypes = [ctypes.c_void_p]
     kernel32.GlobalLock.restype = ctypes.c_void_p
@@ -43,19 +43,16 @@ def _copy_file_to_clipboard(path: Path) -> None:
     handle = kernel32.GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, len(payload))
     if not handle:
         raise ctypes.WinError(ctypes.get_last_error())
-
     locked = kernel32.GlobalLock(handle)
     if not locked:
         kernel32.GlobalFree(handle)
         raise ctypes.WinError(ctypes.get_last_error())
-
     ctypes.memmove(locked, payload, len(payload))
     kernel32.GlobalUnlock(handle)
 
     if not user32.OpenClipboard(None):
         kernel32.GlobalFree(handle)
         raise ctypes.WinError(ctypes.get_last_error())
-
     try:
         if not user32.EmptyClipboard():
             raise ctypes.WinError(ctypes.get_last_error())
@@ -90,39 +87,54 @@ def _whatsapp_window():
     return None
 
 
-def _open_group_chat(window) -> None:
-    """Search the chat list, then click the first exact group result row."""
+def _read_accessible_text(window) -> list[str]:
+    """Collect text exposed by WhatsApp's Windows UI Automation tree."""
+    texts = []
+    try:
+        title = window.window_text().strip()
+        if title:
+            texts.append(title)
+        for control in window.descendants():
+            try:
+                name = control.window_text().strip()
+                if name:
+                    texts.append(name)
+            except Exception:
+                continue
+    except Exception:
+        pass
+    return texts
+
+
+def _open_and_verify_group(window) -> None:
+    """Use Ctrl+F and keyboard selection; never send unless the group is verified."""
     window.set_focus()
-    time.sleep(1)
-
-    rect = window.rectangle()
-    width = rect.width()
-    height = rect.height()
-    if width < 700 or height < 500:
-        raise RuntimeError(
-            f"WhatsApp window is too small for safe group navigation: {width}x{height}. "
-            "Maximize WhatsApp and try again."
-        )
-
-    # Relative positions based on the supplied WhatsApp screenshot:
-    # search field is around 29% of window width and 13.5% of height.
-    search_x = int(width * 0.29)
-    search_y = int(height * 0.135)
-    window.click_input(coords=(search_x, search_y))
     time.sleep(0.5)
-    window.type_keys("^a", set_foreground=True)
+
+    print(f"Searching WhatsApp for '{GROUP_NAME}' using Ctrl+F...")
+    window.type_keys("^f", set_foreground=True)
+    time.sleep(0.5)
     _copy_text_to_clipboard(GROUP_NAME)
     window.type_keys("^v", set_foreground=True)
     time.sleep(GROUP_SEARCH_WAIT_SECONDS)
 
-    # In the supplied screenshot, the first result under "Chats" is the
-    # exact group. Click its row rather than pressing Enter (which did not
-    # open the chat reliably on this WhatsApp build).
-    result_x = int(width * 0.24)
-    result_y = int(height * 0.29)
-    print(f"Clicking the '{GROUP_NAME}' search result...")
-    window.click_input(coords=(result_x, result_y))
-    time.sleep(3)
+    # User-confirmed interaction: Down selects the first matching chat result;
+    # Enter opens it. No screen coordinates or mouse pointer are used.
+    window.type_keys("{DOWN}", set_foreground=True)
+    time.sleep(0.3)
+    window.type_keys("{ENTER}", set_foreground=True)
+    time.sleep(GROUP_OPEN_WAIT_SECONDS)
+
+    visible_text = _read_accessible_text(window)
+    print("Checking WhatsApp's accessible chat text...")
+    if not any(GROUP_NAME.casefold() in item.casefold() for item in visible_text):
+        raise RuntimeError(
+            f"Could not verify the active chat is '{GROUP_NAME}'. "
+            "No images were sent. Your WhatsApp version may not expose the "
+            "chat header through Windows UI Automation."
+        )
+
+    print(f"Verified active WhatsApp chat: {GROUP_NAME}")
 
 
 def _send_one_image(window, label: str, path: Path, captured_at: datetime) -> None:
@@ -132,7 +144,7 @@ def _send_one_image(window, label: str, path: Path, captured_at: datetime) -> No
     print(f"Attaching {label}: {path.name}")
     _copy_file_to_clipboard(path)
     window.set_focus()
-    time.sleep(1)
+    time.sleep(0.5)
     window.type_keys("^v", set_foreground=True)
     print(f"Waiting for WhatsApp to prepare the {label} image...")
     time.sleep(ATTACHMENT_PREVIEW_WAIT_SECONDS)
@@ -148,7 +160,7 @@ def _send_one_image(window, label: str, path: Path, captured_at: datetime) -> No
 
 
 def send_images(results: dict) -> None:
-    """Send FO and IFO screenshots separately to the configured WhatsApp group."""
+    """Send FO and IFO separately, only after verifying the exact group."""
     paths = {}
     for label in ("FO", "IFO"):
         if label not in results:
@@ -158,7 +170,7 @@ def send_images(results: dict) -> None:
             raise FileNotFoundError(f"{label} screenshot does not exist: {path}")
         paths[label] = path
 
-    print(f"Opening WhatsApp Desktop for group '{GROUP_NAME}'...")
+    print("Opening WhatsApp Desktop...")
     try:
         os.startfile("whatsapp://")
     except OSError:
@@ -171,12 +183,9 @@ def send_images(results: dict) -> None:
             "WhatsApp Desktop window was not detected. Open WhatsApp and sign in."
         )
 
-    _open_group_chat(window)
+    _open_and_verify_group(window)
     captured_at = datetime.now().astimezone()
     _send_one_image(window, "FO", paths["FO"], captured_at)
     _send_one_image(window, "IFO", paths["IFO"], captured_at)
 
-    print(
-        f"Both image send actions were submitted to '{GROUP_NAME}'. "
-        "Check the group to confirm delivery."
-    )
+    print(f"Both image send actions were submitted to '{GROUP_NAME}'.")

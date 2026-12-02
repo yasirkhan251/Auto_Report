@@ -2,8 +2,9 @@ from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent
 CHROME_EXE = Path(r"C:\Program Files\Google\Chrome\Application\chrome.exe")
-SOURCE_USER_DATA = Path(r"C:\Users\ykhan\AppData\Local\Google\Chrome\User Data")
-SOURCE_PROFILE_NAME = "Profile 1"
+
+# Fresh, dedicated Chrome user-data directory.
+# This is NOT copied from the office profile and is excluded from Git.
 AUTOMATION_USER_DATA = BASE_DIR / "automation_user_data"
 
 URLS = {
@@ -16,6 +17,7 @@ SCREENSHOT_DIRS = {
 }
 LOG_DIR = BASE_DIR / "logs"
 LOG_FILE = LOG_DIR / "reporter.log"
+
 SCHEDULE_MINUTE = 0
 PAGE_LOAD_TIMEOUT_MS = 60_000
 POST_LOAD_WAIT_MS = 5_000

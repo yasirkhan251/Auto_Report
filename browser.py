@@ -1,21 +1,25 @@
 from playwright.sync_api import sync_playwright
-from config import AUTOMATION_USER_DATA, CHROME_EXE, SOURCE_PROFILE_NAME
+
+from config import AUTOMATION_USER_DATA, CHROME_EXE
 
 
 def open_browser():
+    """Launch the dedicated persistent Chrome user-data directory."""
     if not CHROME_EXE.exists():
         raise FileNotFoundError(f"Chrome was not found: {CHROME_EXE}")
-    if not (AUTOMATION_USER_DATA / SOURCE_PROFILE_NAME).exists():
-        raise RuntimeError("Run python setup_profile.py before starting automation.")
+
+    AUTOMATION_USER_DATA.mkdir(parents=True, exist_ok=True)
 
     playwright = sync_playwright().start()
     try:
+        # No --profile-directory argument: this directory's Default profile
+        # is the dedicated automation profile initialized by setup_profile.py.
         context = playwright.chromium.launch_persistent_context(
             user_data_dir=str(AUTOMATION_USER_DATA),
             executable_path=str(CHROME_EXE),
             headless=False,
             viewport={"width": 1600, "height": 1000},
-            args=[f"--profile-directory={SOURCE_PROFILE_NAME}", "--start-maximized"],
+            args=["--no-first-run", "--start-maximized"],
         )
         return playwright, context
     except Exception:

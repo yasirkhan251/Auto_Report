@@ -10,3 +10,4 @@ screenshots/
 logs/
 *.log
 .env
+whatsapp_recipient.txt

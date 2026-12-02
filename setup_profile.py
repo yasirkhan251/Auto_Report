@@ -1,5 +1,4 @@
 import subprocess
-import sys
 
 from config import AUTOMATION_USER_DATA, CHROME_EXE, URLS
 
@@ -10,9 +9,8 @@ def main() -> None:
 
     AUTOMATION_USER_DATA.mkdir(parents=True, exist_ok=True)
 
-    # Launch Chrome with its own new user-data directory. Chrome creates
-    # the Default profile inside it. The user's everyday Chrome profile
-    # is neither copied nor modified.
+    # Use a separate persistent Chrome profile. The everyday office profile
+    # is not copied, opened, or modified.
     command = [
         str(CHROME_EXE),
         f"--user-data-dir={AUTOMATION_USER_DATA}",
@@ -21,12 +19,21 @@ def main() -> None:
         URLS["FO"],
     ]
 
-    print("Launching the dedicated Auto Reporter Chrome profile...")
-    print(f"Profile data directory: {AUTOMATION_USER_DATA}")
-    print("Complete the normal company-approved Okta sign-in in this window.")
-    print("Confirm that the FO dashboard loads, then close this Chrome window.")
-    print("Your sign-in will be saved in the dedicated automation profile.")
+    print("Opening the dedicated Auto Reporter Chrome profile...")
     subprocess.Popen(command)
+
+    print("\n" + "=" * 58)
+    print("  SIGN IN TO YOUR COMPANY DASHBOARD")
+    print("=" * 58)
+    print("1. Complete your company-approved Okta sign-in in Chrome.")
+    print("2. Wait until the FO dashboard is fully visible.")
+    print("3. Close the automation Chrome window.")
+    print("4. Return here and press ENTER to finish setup.")
+    print("\nThis setup script will wait here; it will not close Chrome.")
+    print("=" * 58)
+
+    input("\nPress ENTER only after you have finished signing in and closed Chrome: ")
+    print("\nSetup finished. Your dedicated Chrome profile is ready.")
 
 
 if __name__ == "__main__":

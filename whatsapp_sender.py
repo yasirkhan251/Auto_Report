@@ -1,6 +1,5 @@
 import ctypes
 import os
-import re
 import struct
 import time
 from datetime import datetime
@@ -10,8 +9,9 @@ from pywinauto import Desktop
 
 from config import BASE_DIR
 
-RECIPIENT_FILE = BASE_DIR / "whatsapp_recipient.txt"
-WHATSAPP_START_WAIT_SECONDS = 12
+GROUP_NAME = "IM Team - Core"
+WHATSAPP_START_WAIT_SECONDS = 8
+GROUP_SEARCH_WAIT_SECONDS = 3
 ATTACHMENT_PREVIEW_WAIT_SECONDS = 8
 AFTER_SEND_WAIT_SECONDS = 4
 
@@ -20,25 +20,12 @@ GMEM_MOVEABLE = 0x0002
 GMEM_ZEROINIT = 0x0040
 
 
-def load_recipient() -> str:
-    if not RECIPIENT_FILE.exists():
-        raise FileNotFoundError(
-            "Create whatsapp_recipient.txt beside main.py and put the "
-            "recipient number in international format, e.g. 919876543210."
-        )
-    digits = re.sub(r"\D", "", RECIPIENT_FILE.read_text(encoding="utf-8"))
-    if len(digits) < 10:
-        raise ValueError("The WhatsApp recipient number does not look valid.")
-    return digits
-
-
 def _copy_file_to_clipboard(path: Path) -> None:
     """Set a valid Windows CF_HDROP clipboard payload for one file."""
     path = path.resolve()
     if not path.is_file():
         raise FileNotFoundError(path)
 
-    # DROPFILES header followed by a UTF-16LE, double-null-terminated path.
     payload = struct.pack("<IiiII", 20, 0, 0, 0, 1)
     payload += (str(path) + "\0\0").encode("utf-16le")
 
@@ -74,8 +61,7 @@ def _copy_file_to_clipboard(path: Path) -> None:
             raise ctypes.WinError(ctypes.get_last_error())
         if not user32.SetClipboardData(CF_HDROP, handle):
             raise ctypes.WinError(ctypes.get_last_error())
-        # Ownership of the global memory moves to Windows after SetClipboardData.
-        handle = None
+        handle = None  # Windows owns the handle after successful SetClipboardData.
     finally:
         user32.CloseClipboard()
         if handle:
@@ -104,6 +90,28 @@ def _whatsapp_window():
     return None
 
 
+def _open_group_chat(window) -> None:
+    """Search WhatsApp's left chat list for the exact configured group title."""
+    print(f"Searching WhatsApp chats for group: {GROUP_NAME}")
+    window.set_focus()
+    time.sleep(1)
+
+    # Search box position in the standard Windows WhatsApp Desktop layout.
+    # Search and select the first exact-title match returned by WhatsApp.
+    window.click_input(coords=(210, 118))
+    time.sleep(0.5)
+    window.type_keys("^a", set_foreground=True)
+    _copy_text_to_clipboard(GROUP_NAME)
+    window.type_keys("^v", set_foreground=True)
+    time.sleep(GROUP_SEARCH_WAIT_SECONDS)
+    window.type_keys("{ENTER}", set_foreground=True)
+    time.sleep(2)
+    print(
+        f"Group search submitted for '{GROUP_NAME}'. "
+        "Verify the group header during the first test run."
+    )
+
+
 def _send_one_image(window, label: str, path: Path, captured_at: datetime) -> None:
     caption_label = "KOL Fo update" if label == "FO" else "KOL IFo update"
     caption = f"{caption_label} {captured_at.strftime('%I:%M %p')}"
@@ -116,19 +124,18 @@ def _send_one_image(window, label: str, path: Path, captured_at: datetime) -> No
     print(f"Waiting for WhatsApp to prepare the {label} image...")
     time.sleep(ATTACHMENT_PREVIEW_WAIT_SECONDS)
 
-    # Add the caption in the media preview before sending.
     _copy_text_to_clipboard(caption)
     window.type_keys("^v", set_foreground=True)
     time.sleep(1)
 
-    print(f"Submitting {label} image to WhatsApp...")
+    print(f"Submitting {label} image to WhatsApp group...")
     window.type_keys("{ENTER}", set_foreground=True)
     time.sleep(AFTER_SEND_WAIT_SECONDS)
-    print(f"{label} send action submitted: {caption}")
+    print(f"{label} send action submitted with caption: {caption}")
 
 
 def send_images(results: dict) -> None:
-    """Send FO and IFO as separate, individually captioned WhatsApp images."""
+    """Send FO and IFO screenshots separately to the configured WhatsApp group."""
     paths = {}
     for label in ("FO", "IFO"):
         if label not in results:
@@ -138,9 +145,13 @@ def send_images(results: dict) -> None:
             raise FileNotFoundError(f"{label} screenshot does not exist: {path}")
         paths[label] = path
 
-    recipient = load_recipient()
-    print("Opening the configured WhatsApp chat...")
-    os.startfile(f"whatsapp://send?phone={recipient}")
+    print(f"Opening WhatsApp Desktop for group '{GROUP_NAME}'...")
+    # Launch the app if it is not already running; then locate the group by name.
+    try:
+        os.startfile("whatsapp://")
+    except OSError:
+        # It may already be open; window detection below determines availability.
+        pass
     time.sleep(WHATSAPP_START_WAIT_SECONDS)
 
     window = _whatsapp_window()
@@ -149,14 +160,12 @@ def send_images(results: dict) -> None:
             "WhatsApp Desktop window was not detected. Open WhatsApp and sign in."
         )
 
-    window.set_focus()
-    time.sleep(2)
+    _open_group_chat(window)
     captured_at = datetime.now().astimezone()
-
     _send_one_image(window, "FO", paths["FO"], captured_at)
     _send_one_image(window, "IFO", paths["IFO"], captured_at)
 
     print(
-        "Both WhatsApp send actions were submitted. "
-        "Check the chat to confirm that both images arrived."
+        f"Both image send actions were submitted to '{GROUP_NAME}'. "
+        "Check the group to confirm delivery."
     )

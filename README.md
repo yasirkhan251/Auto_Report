@@ -21,14 +21,19 @@ playwright install chromium
 Run `python setup_profile.py`, complete the normal company-approved sign-in in the dedicated Chrome profile, verify the dashboard, close Chrome, and press Enter in the setup terminal.
 
 ## WhatsApp group delivery
-The sender opens WhatsApp Desktop, presses Ctrl+F, searches for **IM Team - Core**, presses Down then Enter to open the first matching chat result, and checks the accessible UI text for the exact group name before sending. It uses no mouse coordinates.
+Before every send, the script checks whether WhatsApp Desktop is already running.
 
-If Windows UI Automation cannot read the active group name, the script stops without sending. This is intentional: it must not send inventory screenshots to an unverified chat.
+- If the active conversation is already **IM Team - Core**, it keeps that chat open and skips search.
+- If WhatsApp is open in another chat, it presses Ctrl+F, clears the previous search text with Ctrl+A and Backspace, pastes **IM Team - Core** once, then presses Down and Enter.
+- If WhatsApp is not running, it launches WhatsApp and then performs the same group check/search.
+- It verifies the group name in the active conversation header area, not merely in the left chat/search list. If verification fails, it stops without sending.
+
+This prevents repeated searches from appending text such as `IM Team - CoreIM Team - Core` and prevents sending to an unverified chat. It uses no mouse coordinates.
 
 ## Manual update
 ```bat
 python main.py update
-```
+``
 Sends FO and IFO as separate images with captions:
 - `KOL Fo update HH:MM AM/PM`
 - `KOL IFo update HH:MM AM/PM`
@@ -36,7 +41,7 @@ Sends FO and IFO as separate images with captions:
 ## Hourly mode
 ```bat
 python main.py
-```
+``
 Waits for the next hour boundary and runs at minute 00. Type `update` in the running terminal for an immediate report, or `exit` to stop.
 
 ## Operating notes

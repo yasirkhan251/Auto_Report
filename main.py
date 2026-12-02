@@ -1,6 +1,7 @@
-import argparse
 import logging
-from apscheduler.schedulers.blocking import BlockingScheduler
+import threading
+
+from apscheduler.schedulers.background import BackgroundScheduler
 
 from config import LOG_DIR, LOG_FILE, SCHEDULE_MINUTE
 from screenshot import capture_all
@@ -13,9 +14,18 @@ logging.basicConfig(
     format="%(asctime)s | %(levelname)s | %(message)s",
 )
 
+# Prevent a manual command and the hourly job from running at the same time.
+_cycle_lock = threading.Lock()
+
 
 def run_cycle():
-    """Capture FO and IFO, then submit both screenshots to WhatsApp."""
+    """Capture FO and IFO screenshots, then send them to the WhatsApp group."""
+    if not _cycle_lock.acquire(blocking=False):
+        message = "A report cycle is already running; this request was skipped."
+        logging.warning(message)
+        print(message)
+        return False
+
     logging.info("Starting report cycle")
     try:
         results = capture_all()
@@ -26,37 +36,19 @@ def run_cycle():
             )
 
         send_images(results)
-        logging.info("WhatsApp send action submitted for FO and IFO screenshots")
-        print("Update cycle completed: screenshots captured and WhatsApp send submitted.")
+        logging.info("WhatsApp send actions submitted for FO and IFO")
+        print("Update completed: FO and IFO reports submitted to WhatsApp.")
         return True
     except Exception:
         logging.exception("Report cycle failed")
-        print("Report cycle failed. Check logs/reporter.log")
+        print("Report failed. Check logs/reporter.log")
         return False
+    finally:
+        _cycle_lock.release()
 
 
 def main():
-    parser = argparse.ArgumentParser(
-        description="Instawork hourly dashboard screenshot and WhatsApp reporter"
-    )
-    parser.add_argument(
-        "command",
-        nargs="?",
-        choices=["update"],
-        help="Capture both dashboards and send the update immediately",
-    )
-    parser.add_argument(
-        "--once",
-        action="store_true",
-        help="Run one complete capture-and-send cycle, then exit (legacy alias)",
-    )
-    args = parser.parse_args()
-
-    if args.command == "update" or args.once:
-        run_cycle()
-        return
-
-    scheduler = BlockingScheduler()
+    scheduler = BackgroundScheduler()
     scheduler.add_job(
         run_cycle,
         "cron",
@@ -65,15 +57,40 @@ def main():
         max_instances=1,
         coalesce=True,
     )
-    print(
-        "Hourly capture + WhatsApp scheduler running. "
-        "It also runs once immediately. Keep this PC awake, unlocked, and online. Ctrl+C to stop."
-    )
-    run_cycle()
+    scheduler.start()
+
+    job = scheduler.get_job("hourly_report")
+    next_run = job.next_run_time if job else None
+
+    print("Instawork Auto Reporter is running.")
+    print("Automatic reports are scheduled for every hour at minute 00.")
+    if next_run:
+        print(f"Next automatic report: {next_run.astimezone().strftime('%d-%m-%Y %I:%M:%S %p')}")
+    print()
+    print("Commands:")
+    print("  update  - capture and send FO + IFO immediately")
+    print("  exit    - stop the reporter")
+    print()
+    print("Waiting for the next scheduled hour...")
+
     try:
-        scheduler.start()
-    except (KeyboardInterrupt, SystemExit):
-        print("Scheduler stopped.")
+        while True:
+            try:
+                command = input("\nAuto Reporter> ").strip().lower()
+            except EOFError:
+                break
+
+            if command == "update":
+                run_cycle()
+            elif command in {"exit", "quit"}:
+                break
+            elif command:
+                print("Unknown command. Type 'update' or 'exit'.")
+    except KeyboardInterrupt:
+        print("\nStopping reporter...")
+    finally:
+        scheduler.shutdown(wait=False)
+        print("Reporter stopped.")
 
 
 if __name__ == "__main__":

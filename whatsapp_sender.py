@@ -7,8 +7,6 @@ from pathlib import Path
 
 from pywinauto import Desktop
 
-from config import BASE_DIR
-
 GROUP_NAME = "IM Team - Core"
 WHATSAPP_START_WAIT_SECONDS = 8
 GROUP_SEARCH_WAIT_SECONDS = 3
@@ -78,6 +76,7 @@ def _copy_text_to_clipboard(value: str) -> None:
 
 
 def _whatsapp_window():
+    """Return an existing WhatsApp window without launching another instance."""
     for window in Desktop(backend="uia").windows():
         try:
             if "whatsapp" in window.window_text().lower():
@@ -87,51 +86,86 @@ def _whatsapp_window():
     return None
 
 
-def _read_accessible_text(window) -> list[str]:
-    """Collect text exposed by WhatsApp's Windows UI Automation tree."""
-    texts = []
+def _active_group_header_matches(window) -> bool:
+    """
+    Look for the exact group title in the conversation header area (right pane).
+    A matching item in the left chat/search list must not count as verification.
+    """
     try:
-        title = window.window_text().strip()
-        if title:
-            texts.append(title)
+        win_rect = window.rectangle()
+        win_width = win_rect.right - win_rect.left
         for control in window.descendants():
             try:
                 name = control.window_text().strip()
-                if name:
-                    texts.append(name)
+                if name.casefold() != GROUP_NAME.casefold():
+                    continue
+
+                rect = control.rectangle()
+                relative_x = rect.left - win_rect.left
+                relative_y = rect.top - win_rect.top
+
+                # Chat list/search results are in the left pane. The active
+                # conversation title is in the upper part of the right pane.
+                if (
+                    relative_x >= win_width * 0.30
+                    and 0 <= relative_y <= 180
+                    and rect.width() > 0
+                    and rect.height() > 0
+                ):
+                    return True
             except Exception:
                 continue
     except Exception:
+        return False
+    return False
+
+
+def _focus_whatsapp(window) -> None:
+    try:
+        if window.is_minimized():
+            window.restore()
+    except Exception:
         pass
-    return texts
-
-
-def _open_and_verify_group(window) -> None:
-    """Use Ctrl+F and keyboard selection; never send unless the group is verified."""
     window.set_focus()
     time.sleep(0.5)
 
-    print(f"Searching WhatsApp for '{GROUP_NAME}' using Ctrl+F...")
+
+def _search_and_open_group(window) -> None:
+    """Search cleanly, replacing old search text instead of appending to it."""
+    print(f"Current chat is not '{GROUP_NAME}'. Searching for the group...")
+    _focus_whatsapp(window)
     window.type_keys("^f", set_foreground=True)
     time.sleep(0.5)
+
+    # Clear any text left in the search box before pasting. This prevents
+    # repeated runs from producing 'IM Team - CoreIM Team - Core'.
+    window.type_keys("^a", set_foreground=True)
+    window.type_keys("{BACKSPACE}", set_foreground=True)
     _copy_text_to_clipboard(GROUP_NAME)
     window.type_keys("^v", set_foreground=True)
     time.sleep(GROUP_SEARCH_WAIT_SECONDS)
 
-    # User-confirmed interaction: Down selects the first matching chat result;
-    # Enter opens it. No screen coordinates or mouse pointer are used.
     window.type_keys("{DOWN}", set_foreground=True)
     time.sleep(0.3)
     window.type_keys("{ENTER}", set_foreground=True)
     time.sleep(GROUP_OPEN_WAIT_SECONDS)
 
-    visible_text = _read_accessible_text(window)
-    print("Checking WhatsApp's accessible chat text...")
-    if not any(GROUP_NAME.casefold() in item.casefold() for item in visible_text):
+
+def _ensure_correct_group(window) -> None:
+    """Reuse the current chat when correct; otherwise search and verify it."""
+    _focus_whatsapp(window)
+
+    if _active_group_header_matches(window):
+        print(f"WhatsApp is already open in '{GROUP_NAME}'. Skipping search.")
+        return
+
+    _search_and_open_group(window)
+
+    if not _active_group_header_matches(window):
         raise RuntimeError(
-            f"Could not verify the active chat is '{GROUP_NAME}'. "
-            "No images were sent. Your WhatsApp version may not expose the "
-            "chat header through Windows UI Automation."
+            f"Could not verify that the active conversation is '{GROUP_NAME}'. "
+            "No images were sent. The group name must be visible in the active "
+            "conversation header; a result in the chat list is not sufficient."
         )
 
     print(f"Verified active WhatsApp chat: {GROUP_NAME}")
@@ -143,8 +177,7 @@ def _send_one_image(window, label: str, path: Path, captured_at: datetime) -> No
 
     print(f"Attaching {label}: {path.name}")
     _copy_file_to_clipboard(path)
-    window.set_focus()
-    time.sleep(0.5)
+    _focus_whatsapp(window)
     window.type_keys("^v", set_foreground=True)
     print(f"Waiting for WhatsApp to prepare the {label} image...")
     time.sleep(ATTACHMENT_PREVIEW_WAIT_SECONDS)
@@ -170,20 +203,28 @@ def send_images(results: dict) -> None:
             raise FileNotFoundError(f"{label} screenshot does not exist: {path}")
         paths[label] = path
 
-    print("Opening WhatsApp Desktop...")
-    try:
-        os.startfile("whatsapp://")
-    except OSError:
-        pass
-    time.sleep(WHATSAPP_START_WAIT_SECONDS)
-
+    # First inspect for an existing window. Only launch WhatsApp if none exists.
     window = _whatsapp_window()
+    if window is None:
+        print("WhatsApp Desktop is not open. Launching it...")
+        try:
+            os.startfile("whatsapp://")
+        except OSError:
+            pass
+
+        for _ in range(WHATSAPP_START_WAIT_SECONDS):
+            time.sleep(1)
+            window = _whatsapp_window()
+            if window is not None:
+                break
+
     if window is None:
         raise RuntimeError(
             "WhatsApp Desktop window was not detected. Open WhatsApp and sign in."
         )
 
-    _open_and_verify_group(window)
+    _ensure_correct_group(window)
+
     captured_at = datetime.now().astimezone()
     _send_one_image(window, "FO", paths["FO"], captured_at)
     _send_one_image(window, "IFO", paths["IFO"], captured_at)

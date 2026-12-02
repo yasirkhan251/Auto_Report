@@ -10,52 +10,61 @@ Capture full-page screenshots of the Kolhapur FO and IFO inventory dashboards us
 Windows 10/11, Python 3.11+, Google Chrome, and company-approved dashboard access.
 
 ## Install
-\`\`\`bat
+```bat
 py -m venv .venv
 .venv\Scripts\activate
 pip install -r requirements.txt
 playwright install chromium
-\`\`\`
+```
 
 ## Create and sign into the dedicated automation profile
 
-This version creates a brand-new Chrome user-data directory. It does NOT copy
-your everyday office Chrome profile and does not modify it.
-
 Run:
-\`\`\`bat
+```bat
 python setup_profile.py
-\`\`\`
+```
 
-A separate Chrome window opens using \`automation_user_data/\`. Complete the
+A separate Chrome window opens using `automation_user_data/`. Complete the
 normal company-approved Okta sign-in and verify that the FO dashboard loads.
-Then close that Chrome window completely. The login session is stored in the
-dedicated automation profile for subsequent runs.
-
-If the login flow requires additional company approval or device verification,
-complete it normally. Do not put passwords, OTPs, cookies, or tokens in code.
+Then close that Chrome window and press Enter in the setup terminal. The login
+session is stored in the dedicated automation profile.
 
 ## Test screenshots once
-\`\`\`bat
+```bat
 python main.py --once
-\`\`\`
+```
 
-Screenshots are saved locally under \`screenshots/FO/\` and \`screenshots/IFO/\`.
-Verify that both captures show the dashboards rather than a login page.
+Screenshots are saved under `screenshots/FO/` and `screenshots/IFO/` with
+a date/time watermark. Verify both captures show the dashboards, not a login page.
 
-## Run hourly
-\`\`\`bat
+## WhatsApp Desktop recipient-chat test
+
+WhatsApp sending is not enabled yet. First, test that Windows can open the
+correct recipient chat in your already signed-in Microsoft Store WhatsApp app
+and that Python can inspect its visible UI controls.
+
+Create a local file named `whatsapp_recipient.txt` in the project folder.
+Put the recipient number in international format, digits only, for example:
+`919876543210`. This file is excluded from Git and must not be committed.
+
+Run:
+```bat
+python whatsapp_test.py
+```
+
+The test opens the recipient chat and prints WhatsApp UI Automation controls.
+It does not send any message or attach any files. Review the output before
+enabling message sending in a later step.
+
+## Run hourly screenshots
+```bat
 python main.py
-\`\`\`
+```
 
 Captures immediately, then every hour at minute 00 using Windows local time.
 Keep the PC awake, powered on, and online. Stop with Ctrl+C.
 
-## WhatsApp
-WhatsApp Desktop delivery is not implemented yet. It will be added after
-screenshot capture is verified and an approved group-delivery method is selected.
-
 ## Security
-Never commit \`automation_user_data/\`, browser cookies, passwords, OTPs,
-screenshots, or tokens. Runtime data is excluded by .gitignore. Share reports
-only with an approved company destination and follow company data-handling policy.
+Never commit `automation_user_data/`, browser cookies, passwords, OTPs,
+screenshots, logs, or `whatsapp_recipient.txt`. Share reports only with an
+approved company destination and follow company data-handling policy.

@@ -13,7 +13,9 @@ WHATSAPP_START_WAIT_SECONDS = 8
 GROUP_SEARCH_WAIT_SECONDS = 3
 GROUP_OPEN_WAIT_SECONDS = 3
 ATTACHMENT_PREVIEW_WAIT_SECONDS = 8
-AFTER_SEND_WAIT_SECONDS = 4
+AFTER_SEND_WAIT_SECONDS = 2
+MESSAGE_VERIFY_TIMEOUT_SECONDS = 25
+MESSAGE_VERIFY_POLL_SECONDS = 1
 
 CF_HDROP = 15
 GMEM_MOVEABLE = 0x0002
@@ -62,18 +64,6 @@ def _copy_file_to_clipboard(path: Path) -> None:
         user32.CloseClipboard()
         if handle:
             kernel32.GlobalFree(handle)
-
-
-def _copy_text_to_clipboard(value: str) -> None:
-    import win32clipboard
-    import win32con
-
-    win32clipboard.OpenClipboard()
-    try:
-        win32clipboard.EmptyClipboard()
-        win32clipboard.SetClipboardData(win32con.CF_UNICODETEXT, value)
-    finally:
-        win32clipboard.CloseClipboard()
 
 
 def _whatsapp_window():
@@ -130,8 +120,8 @@ def _search_and_open_group(window) -> None:
     time.sleep(0.5)
     window.type_keys("^a", set_foreground=True)
     window.type_keys("{BACKSPACE}", set_foreground=True)
-    _copy_text_to_clipboard(GROUP_NAME)
-    window.type_keys("^v", set_foreground=True)
+    # Use keyboard typing here; keep the clipboard available for image attachments.
+    window.type_keys(GROUP_NAME, with_spaces=True, set_foreground=True)
     time.sleep(GROUP_SEARCH_WAIT_SECONDS)
     for _ in range(6):
         window.type_keys("{TAB}", set_foreground=True)
@@ -160,30 +150,66 @@ def _ensure_correct_group(window) -> None:
     print(f"Verified active WhatsApp chat: {GROUP_NAME}")
 
 
+def _caption_occurrences(window, caption: str) -> int:
+    """Count accessible instances of a caption in the currently rendered chat."""
+    matches = 0
+    try:
+        for control in window.descendants():
+            try:
+                if control.window_text().strip() == caption:
+                    matches += 1
+            except Exception:
+                continue
+    except Exception:
+        pass
+    return matches
+
+
+def _wait_for_new_caption(window, caption: str, previous_count: int, label: str) -> None:
+    """Wait until WhatsApp exposes an additional matching outgoing caption."""
+    deadline = time.monotonic() + MESSAGE_VERIFY_TIMEOUT_SECONDS
+    while time.monotonic() < deadline:
+        current_count = _caption_occurrences(window, caption)
+        if current_count > previous_count:
+            print(f"{label}: WhatsApp UI now shows the newly submitted caption.")
+            return
+        time.sleep(MESSAGE_VERIFY_POLL_SECONDS)
+
+    raise RuntimeError(
+        f"{label}: WhatsApp did not expose a new '{caption}' message within "
+        f"{MESSAGE_VERIFY_TIMEOUT_SECONDS} seconds. Stopping before the next report. "
+        "Check WhatsApp manually; the image may or may not have been sent."
+    )
+
+
 def _send_one_image(window, label: str, path: Path, captured_at: datetime) -> None:
     role_caption = "Fo" if label == "FO" else "IFo"
     caption = f"{LOCATION_SHORT} {role_caption} update"
-    # caption = f"{LOCATION_SHORT} {role_caption} update {captured_at.strftime('%I:%M %p')}"
 
+    if not path.is_file():
+        raise FileNotFoundError(f"{label} screenshot does not exist: {path}")
+
+    previous_count = _caption_occurrences(window, caption)
     print(f"{label}: preparing attachment {path.name}")
-    _copy_file_to_clipboard(path)
     _focus_whatsapp(window)
+    _copy_file_to_clipboard(path)
     window.type_keys("^v", set_foreground=True)
     print(f"{label}: attachment pasted; waiting for preview")
     time.sleep(ATTACHMENT_PREVIEW_WAIT_SECONDS)
 
-    _copy_text_to_clipboard(caption)
-    window.type_keys("^v", set_foreground=True)
-    time.sleep(1)
+    # Type the caption directly so the image-file clipboard payload is not
+    # replaced while WhatsApp may still be processing the attachment.
+    window.type_keys(caption, with_spaces=True, set_foreground=True)
+    time.sleep(0.5)
 
     print(f"{label}: submitting image with caption: {caption}")
     window.type_keys("{ENTER}", set_foreground=True)
     time.sleep(AFTER_SEND_WAIT_SECONDS)
-    print(f"{label}: send keystroke completed (delivery not independently confirmed)")
+    _wait_for_new_caption(window, caption, previous_count, label)
 
 
 def send_images(results: dict) -> None:
-    """Send FO and IFO separately, only after verifying the exact group."""
+    """Send FO and IFO separately, verifying each visible message before continuing."""
     paths = {}
     for label in ("FO", "IFO"):
         if label not in results:
@@ -211,9 +237,12 @@ def send_images(results: dict) -> None:
 
     _ensure_correct_group(window)
     captured_at = datetime.now().astimezone()
+
     _send_one_image(window, "FO", paths["FO"], captured_at)
+    print("FO is visible in the WhatsApp chat. Proceeding to IFO.")
     _send_one_image(window, "IFO", paths["IFO"], captured_at)
+
     print(
-        f"FO and IFO send keystrokes completed for '{GROUP_NAME}'. "
-        "Check WhatsApp for delivery confirmation."
+        f"FO and IFO captions are visible in '{GROUP_NAME}'. "
+        "This confirms UI submission, not recipient delivery/read status."
     )

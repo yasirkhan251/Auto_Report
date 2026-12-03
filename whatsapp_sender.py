@@ -162,7 +162,8 @@ def _ensure_correct_group(window) -> None:
 
 def _send_one_image(window, label: str, path: Path, captured_at: datetime) -> None:
     role_caption = "Fo" if label == "FO" else "IFo"
-    caption = f"{LOCATION_SHORT} {role_caption} update {captured_at.strftime('%I:%M %p')}"
+    caption = f"{LOCATION_SHORT} {role_caption} update"
+    # caption = f"{LOCATION_SHORT} {role_caption} update {captured_at.strftime('%I:%M %p')}"
 
     print(f"{label}: preparing attachment {path.name}")
     _copy_file_to_clipboard(path)

@@ -12,14 +12,22 @@ from browser import open_browser
 from config import URLS, SCREENSHOT_DIRS, PAGE_LOAD_TIMEOUT_MS, POST_LOAD_WAIT_MS
 
 MAX_NAVIGATION_ATTEMPTS = 3
-RETRY_WAIT_SECONDS = 3
+RETRY_WAIT_SECONDS = 5
 EXPECTED_HOST = "inventorydb-eta.vercel.app"
 EXPECTED_PATH = "/attention"
 
-LOGIN_MARKERS = (
-    "sign in", "log in", "login", "continue with google",
-    "choose an account", "accounts.google.com", "verify it's you",
-    "session expired", "unauthorized",
+# Only strong authentication indicators belong here. A generic word such as
+# "login" can appear in normal dashboard text and must not reject a valid page.
+AUTH_MARKERS = (
+    "sign in to continue",
+    "log in to continue",
+    "continue with google",
+    "choose an account",
+    "accounts.google.com",
+    "verify it's you",
+    "session expired",
+    "unauthorized",
+    "access denied",
 )
 DASHBOARD_MARKERS = (
     "attention", "inventory", "kolhapur", "device", "employee",
@@ -83,9 +91,9 @@ def validate_dashboard(page, label):
     if len(normalized) < 40:
         raise RuntimeError(f"{label}: page content is too short; dashboard may be blank")
 
-    login_hits = [marker for marker in LOGIN_MARKERS if marker in normalized]
-    if login_hits:
-        raise RuntimeError(f"{label}: login/auth content detected: {', '.join(login_hits[:3])}")
+    auth_hits = [marker for marker in AUTH_MARKERS if marker in normalized]
+    if auth_hits:
+        raise RuntimeError(f"{label}: authentication content detected: {', '.join(auth_hits[:3])}")
 
     table_count = page.locator("table").count()
     grid_count = page.locator('[role="grid"], [role="table"]').count()
@@ -128,12 +136,20 @@ def capture_dashboard(context, label, url, captured_at, timestamp):
                 Path(pending_path).unlink(missing_ok=True)
             print(f"{label} attempt {attempt} failed: {exc}")
         finally:
-            page.close()
+            # A browser/page can disappear during a network interruption.
+            # Cleanup must not hide the original navigation/capture error.
+            try:
+                if not page.is_closed():
+                    page.close()
+            except Exception:
+                pass
         if attempt < MAX_NAVIGATION_ATTEMPTS:
-            time.sleep(RETRY_WAIT_SECONDS)
+            wait_seconds = RETRY_WAIT_SECONDS * attempt
+            print(f"Retrying {label} in {wait_seconds} seconds...")
+            time.sleep(wait_seconds)
 
     raise RuntimeError(
-        f"{label} dashboard failed validation after {MAX_NAVIGATION_ATTEMPTS} attempts: {last_error}"
+        f"{label} dashboard failed after {MAX_NAVIGATION_ATTEMPTS} attempts: {last_error}"
     ) from last_error
 
 
@@ -159,5 +175,11 @@ def capture_all():
             Path(item["pending_path"]).unlink(missing_ok=True)
         raise
     finally:
-        context.close()
-        playwright.stop()
+        try:
+            context.close()
+        except Exception:
+            pass
+        try:
+            playwright.stop()
+        except Exception:
+            pass

@@ -13,7 +13,7 @@ from config import URLS, SCREENSHOT_DIRS, PAGE_LOAD_TIMEOUT_MS, POST_LOAD_WAIT_M
 
 MAX_NAVIGATION_ATTEMPTS = 3
 RETRY_WAIT_SECONDS = 5
-EXPECTED_HOST = "inventorydb-eta.vercel.app"
+EXPECTED_HOST = "irl-inventory-instawork.replit.app"
 EXPECTED_PATH = "/attention"
 
 # Only strong authentication indicators belong here. A generic word such as

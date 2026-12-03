@@ -1,5 +1,6 @@
 import logging
 import threading
+from concurrent.futures import ThreadPoolExecutor
 
 from apscheduler.schedulers.background import BackgroundScheduler
 
@@ -14,18 +15,14 @@ logging.basicConfig(
     format="%(asctime)s | %(levelname)s | %(message)s",
 )
 
-# Prevent a manual command and the hourly job from running at the same time.
+# Run every Playwright sync-API operation on one dedicated, stable thread.
+# This avoids creating/stopping Playwright from different scheduler/terminal threads.
+_browser_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="report-browser")
 _cycle_lock = threading.Lock()
 
 
-def run_cycle():
-    """Capture FO and IFO screenshots, then send them to the WhatsApp group."""
-    if not _cycle_lock.acquire(blocking=False):
-        message = "A report cycle is already running; this request was skipped."
-        logging.warning(message)
-        print(message)
-        return False
-
+def _execute_cycle():
+    """Actual report work; always executed on the dedicated worker thread."""
     logging.info("Starting report cycle")
     try:
         results = capture_all()
@@ -43,6 +40,18 @@ def run_cycle():
         logging.exception("Report cycle failed")
         print("Report failed. Check logs/reporter.log")
         return False
+
+
+def run_cycle():
+    """Serialize manual/hourly cycles and execute browser work on one thread."""
+    if not _cycle_lock.acquire(blocking=False):
+        message = "A report cycle is already running; this request was skipped."
+        logging.warning(message)
+        print(message)
+        return False
+
+    try:
+        return _browser_executor.submit(_execute_cycle).result()
     finally:
         _cycle_lock.release()
 
@@ -89,7 +98,8 @@ def main():
     except KeyboardInterrupt:
         print("\nStopping reporter...")
     finally:
-        scheduler.shutdown(wait=False)
+        scheduler.shutdown(wait=True)
+        _browser_executor.shutdown(wait=True)
         print("Reporter stopped.")
 
 

@@ -130,24 +130,71 @@ def _focus_whatsapp(window) -> None:
     time.sleep(0.5)
 
 
+def _click_first_exact_search_result(window) -> bool:
+    """
+    Click the topmost exact-name result in WhatsApp's left search pane.
+    This is only navigation; the active conversation header is verified later.
+    """
+    try:
+        win_rect = window.rectangle()
+        win_width = win_rect.right - win_rect.left
+        candidates = []
+
+        for control in window.descendants():
+            try:
+                if control.window_text().strip().casefold() != GROUP_NAME.casefold():
+                    continue
+
+                rect = control.rectangle()
+                relative_x = rect.left - win_rect.left
+                relative_y = rect.top - win_rect.top
+
+                # Search results belong to the left pane, below the app toolbar.
+                if (
+                    0 <= relative_x < win_width * 0.40
+                    and relative_y >= 45
+                    and rect.width() > 0
+                    and rect.height() > 0
+                ):
+                    candidates.append((relative_y, control))
+            except Exception:
+                continue
+
+        if not candidates:
+            return False
+
+        # The smallest vertical position is the first visible exact-name result.
+        candidates.sort(key=lambda item: item[0])
+        candidates[0][1].click_input()
+        print(f"Clicked the first exact search result: {GROUP_NAME}")
+        return True
+    except Exception as exc:
+        print(f"Could not click the exact search result through UI Automation: {exc}")
+        return False
+
+
 def _search_and_open_group(window) -> None:
-    """Search cleanly, replacing old search text instead of appending to it."""
+    """Search for the group, open the first exact result, then verify the header."""
     print(f"Current chat is not '{GROUP_NAME}'. Searching for the group...")
     _focus_whatsapp(window)
     window.type_keys("^f", set_foreground=True)
     time.sleep(0.5)
 
-    # Clear any text left in the search box before pasting. This prevents
-    # repeated runs from producing 'IM Team - CoreIM Team - Core'.
+    # Clear old search text so repeated runs never append to the previous query.
     window.type_keys("^a", set_foreground=True)
     window.type_keys("{BACKSPACE}", set_foreground=True)
     _copy_text_to_clipboard(GROUP_NAME)
     window.type_keys("^v", set_foreground=True)
     time.sleep(GROUP_SEARCH_WAIT_SECONDS)
 
-    window.type_keys("{DOWN}", set_foreground=True)
-    time.sleep(0.3)
-    window.type_keys("{ENTER}", set_foreground=True)
+    # Prefer clicking the first exact-name result. If WhatsApp does not expose
+    # its result list to UI Automation, use the keyboard's first-result path.
+    if not _click_first_exact_search_result(window):
+        print("Search result is not exposed to UI Automation; using first-result keyboard selection.")
+        window.type_keys("{DOWN}", set_foreground=True)
+        time.sleep(0.3)
+        window.type_keys("{ENTER}", set_foreground=True)
+
     time.sleep(GROUP_OPEN_WAIT_SECONDS)
 
 
@@ -172,6 +219,13 @@ def _ensure_correct_group(window) -> None:
 
 
 def _send_one_image(window, label: str, path: Path, captured_at: datetime) -> None:
+    # Re-check the destination before each image, not just once per cycle.
+    if not _active_group_header_matches(window):
+        raise RuntimeError(
+            f"Active WhatsApp conversation is no longer verifiably '{GROUP_NAME}'. "
+            f"Aborting before sending {label}."
+        )
+
     caption_label = "KOL Fo update" if label == "FO" else "KOL IFo update"
     caption = f"{caption_label} {captured_at.strftime('%I:%M %p')}"
 

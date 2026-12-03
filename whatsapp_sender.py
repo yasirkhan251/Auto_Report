@@ -253,31 +253,25 @@ def _ensure_correct_group(window) -> None:
 
 
 def _send_one_image(window, label: str, path: Path, captured_at: datetime) -> None:
-    # Re-check the destination before each image, not just once per cycle.
-    if not _active_group_header_matches(window):
-        raise RuntimeError(
-            f"Active WhatsApp conversation is no longer verifiably '{GROUP_NAME}'. "
-            f"Aborting before sending {label}."
-        )
-
+    """Send one image to the group already verified by send_images()."""
     caption_label = "KOL Fo update" if label == "FO" else "KOL IFo update"
     caption = f"{caption_label} {captured_at.strftime('%I:%M %p')}"
 
-    print(f"Attaching {label}: {path.name}")
+    print(f"{label}: preparing attachment {path.name}")
     _copy_file_to_clipboard(path)
     _focus_whatsapp(window)
     window.type_keys("^v", set_foreground=True)
-    print(f"Waiting for WhatsApp to prepare the {label} image...")
+    print(f"{label}: attachment pasted; waiting for preview")
     time.sleep(ATTACHMENT_PREVIEW_WAIT_SECONDS)
 
     _copy_text_to_clipboard(caption)
     window.type_keys("^v", set_foreground=True)
     time.sleep(1)
 
-    print(f"Submitting {label} image to WhatsApp...")
+    print(f"{label}: submitting image with caption: {caption}")
     window.type_keys("{ENTER}", set_foreground=True)
     time.sleep(AFTER_SEND_WAIT_SECONDS)
-    print(f"{label} send action submitted: {caption}")
+    print(f"{label}: send keystroke completed (delivery not independently confirmed)")
 
 
 def send_images(results: dict) -> None:
@@ -311,10 +305,14 @@ def send_images(results: dict) -> None:
             "WhatsApp Desktop window was not detected. Open WhatsApp and sign in."
         )
 
+    # Verify the exact destination once before either image is sent. Keep the
+    # same WhatsApp conversation active for both sends; repeated UIA tree scans
+    # between FO and IFO were intermittently causing the second image to abort.
     _ensure_correct_group(window)
 
     captured_at = datetime.now().astimezone()
     _send_one_image(window, "FO", paths["FO"], captured_at)
     _send_one_image(window, "IFO", paths["IFO"], captured_at)
 
-    print(f"Both image send actions were submitted to '{GROUP_NAME}'.")
+    print(f"FO and IFO send keystrokes completed for '{GROUP_NAME}'. "
+          "Check WhatsApp for delivery confirmation.")

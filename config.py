@@ -8,8 +8,8 @@ CHROME_EXE = Path(r"C:\Program Files\Google\Chrome\Application\chrome.exe")
 AUTOMATION_USER_DATA = BASE_DIR / "automation_user_data"
 
 URLS = {
-    "FO": "https://inventorydb-eta.vercel.app/attention?type=&role=FO&city=Kolhapur",
-    "IFO": "https://inventorydb-eta.vercel.app/attention?type=&role=IFO&city=Kolhapur",
+    "FO": "https://irl-inventory-instawork.replit.app/attention?type=&role=FO&city=Kolhapur",
+    "IFO": "https://irl-inventory-instawork.replit.app/attention?type=&role=IFO&city=Kolhapur",
 }
 SCREENSHOT_DIRS = {
     "FO": BASE_DIR / "screenshots" / "FO",

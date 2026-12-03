@@ -173,6 +173,33 @@ def _click_first_exact_search_result(window) -> bool:
         return False
 
 
+def _click_search_result_by_layout(window) -> bool:
+    """
+    Fallback for current WhatsApp Desktop when UI Automation exposes the
+    search field but not the result row. The target is the first result row
+    in the left Chats pane, not the search box or the messages list.
+    """
+    try:
+        rect = window.rectangle()
+        width = rect.right - rect.left
+        height = rect.bottom - rect.top
+        if width < 900 or height < 600:
+            print(f"WhatsApp window is too small for safe layout fallback: {width}x{height}")
+            return False
+
+        # In the observed WhatsApp layout, the first exact search result is
+        # below the filter chips in the left pane. Use proportional coordinates
+        # so this works at different maximized resolutions.
+        x = int(width * 0.22)
+        y = int(height * 0.325)
+        print(f"UIA did not expose the result row; clicking its observed left-pane position ({x}, {y}).")
+        window.click_input(coords=(x, y))
+        return True
+    except Exception as exc:
+        print(f"Layout-based search-result click failed: {exc}")
+        return False
+
+
 def _search_and_open_group(window) -> None:
     """Search for the group, open the first exact result, then verify the header."""
     print(f"Current chat is not '{GROUP_NAME}'. Searching for the group...")
@@ -187,15 +214,25 @@ def _search_and_open_group(window) -> None:
     window.type_keys("^v", set_foreground=True)
     time.sleep(GROUP_SEARCH_WAIT_SECONDS)
 
-    # Prefer clicking the first exact-name result. If WhatsApp does not expose
-    # its result list to UI Automation, use the keyboard's first-result path.
-    if not _click_first_exact_search_result(window):
-        print("Search result is not exposed to UI Automation; using first-result keyboard selection.")
-        window.type_keys("{DOWN}", set_foreground=True)
-        time.sleep(0.3)
-        window.type_keys("{ENTER}", set_foreground=True)
+    # First try the exact UIA result. If the current WhatsApp build does not
+    # expose it, click the first result using the layout visible in the user's
+    # screenshot. Do not use Down/Enter: focus may remain in the search field.
+    clicked = _click_first_exact_search_result(window)
+    if not clicked:
+        clicked = _click_search_result_by_layout(window)
+
+    if not clicked:
+        raise RuntimeError(
+            f"Could not locate and click the search result for '{GROUP_NAME}'. "
+            "No images were sent."
+        )
 
     time.sleep(GROUP_OPEN_WAIT_SECONDS)
+    if not _active_group_header_matches(window):
+        raise RuntimeError(
+            f"Clicked the search result, but could not verify '{GROUP_NAME}' "
+            "in the active conversation header. No images were sent."
+        )
 
 
 def _ensure_correct_group(window) -> None:

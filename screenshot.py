@@ -9,7 +9,10 @@ from PIL import Image, ImageDraw, ImageFont
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
 from browser import open_browser
-from config import URLS, SCREENSHOT_DIRS, PAGE_LOAD_TIMEOUT_MS, POST_LOAD_WAIT_MS
+from config import (
+    URLS, SCREENSHOT_DIRS, PAGE_LOAD_TIMEOUT_MS, POST_LOAD_WAIT_MS,
+    LOCATION_NAME,
+)
 
 MAX_NAVIGATION_ATTEMPTS = 3
 RETRY_WAIT_SECONDS = 5
@@ -17,7 +20,7 @@ EXPECTED_HOST = "irl-inventory-instawork.replit.app"
 EXPECTED_PATH = "/attention"
 
 # Only strong authentication indicators belong here. A generic word such as
-# "login" can appear in normal dashboard text and must not reject a valid page.
+# "login" can appear in normal dashboard text and should not reject a valid page.
 AUTH_MARKERS = (
     "sign in to continue",
     "log in to continue",
@@ -30,18 +33,18 @@ AUTH_MARKERS = (
     "access denied",
 )
 DASHBOARD_MARKERS = (
-    "attention", "inventory", "kolhapur", "device", "employee",
+    "attention", "inventory", LOCATION_NAME.casefold(), "device", "employee",
     "status", "assigned", "serial number", "asset",
 )
 
 
 def add_timestamp_watermark(image_path, label, captured_at):
-    """Add a readable local date/time watermark to the bottom-right corner."""
+    """Add a readable local date/time and configured location watermark."""
     with Image.open(image_path).convert("RGBA") as image:
         draw = ImageDraw.Draw(image)
         date_text = captured_at.strftime("%d-%m-%Y")
         time_text = captured_at.strftime("%I:%M:%S %p")
-        label_text = f"{label} | Kolhapur"
+        label_text = f"{label} | {LOCATION_NAME}"
         try:
             font = ImageFont.truetype("arial.ttf", max(18, image.width // 90))
             small_font = ImageFont.truetype("arial.ttf", max(14, image.width // 115))
@@ -74,7 +77,7 @@ def add_timestamp_watermark(image_path, label, captured_at):
 
 
 def validate_dashboard(page, label):
-    """Fail closed unless the requested role dashboard, not an auth page, is visible."""
+    """Fail closed unless the requested role and configured city dashboard is visible."""
     parsed = urlparse(page.url)
     query = parse_qs(parsed.query)
     if parsed.scheme != "https" or parsed.hostname != EXPECTED_HOST:
@@ -83,8 +86,12 @@ def validate_dashboard(page, label):
         raise RuntimeError(f"{label}: redirected away from dashboard route: {page.url}")
     if query.get("role", [""])[0].upper() != label.upper():
         raise RuntimeError(f"{label}: final URL role does not match: {page.url}")
-    if query.get("city", [""])[0].casefold() != "kolhapur":
-        raise RuntimeError(f"{label}: final URL city is not Kolhapur: {page.url}")
+    actual_city = query.get("city", [""])[0]
+    if actual_city.casefold() != LOCATION_NAME.casefold():
+        raise RuntimeError(
+            f"{label}: final URL city '{actual_city}' does not match configured "
+            f"location '{LOCATION_NAME}'."
+        )
 
     body_text = page.locator("body").inner_text(timeout=10_000)
     normalized = re.sub(r"\s+", " ", body_text).strip().casefold()
@@ -123,8 +130,8 @@ def capture_dashboard(context, label, url, captured_at, timestamp):
 
             output_dir = SCREENSHOT_DIRS[label]
             output_dir.mkdir(parents=True, exist_ok=True)
-            final_path = output_dir / f"{label}_Kolhapur_{timestamp}.png"
-            pending_path = output_dir / f".{label}_Kolhapur_{timestamp}.pending.png"
+            final_path = output_dir / f"{label}_{LOCATION_NAME}_{timestamp}.png"
+            pending_path = output_dir / f".{label}_{LOCATION_NAME}_{timestamp}.pending.png"
             page.screenshot(path=str(pending_path), full_page=True, animations="disabled")
             add_timestamp_watermark(pending_path, label, captured_at)
             validate_dashboard(page, label)
@@ -136,8 +143,6 @@ def capture_dashboard(context, label, url, captured_at, timestamp):
                 Path(pending_path).unlink(missing_ok=True)
             print(f"{label} attempt {attempt} failed: {exc}")
         finally:
-            # A browser/page can disappear during a network interruption.
-            # Cleanup must not hide the original navigation/capture error.
             try:
                 if not page.is_closed():
                     page.close()
@@ -163,7 +168,6 @@ def capture_all():
         for label, url in URLS.items():
             pending[label] = capture_dashboard(context, label, url, captured_at, timestamp)
 
-        # Publish final screenshot files only after both roles have passed validation.
         results = {}
         for label, item in pending.items():
             os.replace(item["pending_path"], item["path"])

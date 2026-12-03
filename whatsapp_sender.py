@@ -214,19 +214,16 @@ def _search_and_open_group(window) -> None:
     window.type_keys("^v", set_foreground=True)
     time.sleep(GROUP_SEARCH_WAIT_SECONDS)
 
-    # First try the exact UIA result. If the current WhatsApp build does not
-    # expose it, click the first result using the layout visible in the user's
-    # screenshot. Do not use Down/Enter: focus may remain in the search field.
-    clicked = _click_first_exact_search_result(window)
-    if not clicked:
-        clicked = _click_search_result_by_layout(window)
+    # When the target group is not already open, use the user's confirmed
+    # WhatsApp navigation sequence: six Tab presses from the search field,
+    # then Enter to open the group result. This path is intentionally only
+    # reached from _ensure_correct_group after the active-chat check fails.
+    for tab_number in range(6):
+        window.type_keys("{TAB}", set_foreground=True)
+        time.sleep(0.15)
 
-    if not clicked:
-        raise RuntimeError(
-            f"Could not locate and click the search result for '{GROUP_NAME}'. "
-            "No images were sent."
-        )
-
+    window.type_keys("{ENTER}", set_foreground=True)
+    print("Used the six-Tab + Enter sequence to open the group search result.")
     time.sleep(GROUP_OPEN_WAIT_SECONDS)
     if not _active_group_header_matches(window):
         raise RuntimeError(

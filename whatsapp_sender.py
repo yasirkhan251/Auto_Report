@@ -9,6 +9,7 @@ from pywinauto import Desktop
 from config import LOCATION_SHORT
 
 GROUP_NAME = "IM Team - Core"
+# GROUP_NAME = "yasir"
 WHATSAPP_START_WAIT_SECONDS = 8
 GROUP_SEARCH_WAIT_SECONDS = 3
 GROUP_OPEN_WAIT_SECONDS = 3

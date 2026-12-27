@@ -1,15 +1,13 @@
 # Instawork Auto Reporter
 
-Capture full-page screenshots of the Kolhapur FO and IFO inventory dashboards, validate both pages, add date/time watermarks, and send each image as a separately captioned message to the WhatsApp group **IM Team - Core**.
-
-## Dashboard targets
-- FO: https://inventorydb-eta.vercel.app/attention?type=&role=FO&city=Kolhapur
-- IFO: https://inventorydb-eta.vercel.app/attention?type=&role=IFO&city=Kolhapur
+Capture and validate the Kolhapur FO and IFO inventory dashboards, add timestamp watermarks, and send the reports to the **IM Team - Core** WhatsApp group. Failed report cycles can send a personal WhatsApp alert with recent logs and initiate an automated voice call.
 
 ## Requirements
-Windows 11, Python 3.11+, Google Chrome, signed-in WhatsApp Desktop, and company-approved dashboard access.
+
+Windows 11, Python 3.11+, Google Chrome, signed-in WhatsApp Desktop, approved dashboard access, and (optional) Twilio voice credentials.
 
 ## Install
+
 ```bat
 py -m venv .venv
 .venv\Scripts\activate
@@ -18,49 +16,60 @@ playwright install chromium
 ```
 
 ## Configure browser profile
-Run `python setup_profile.py`, complete the normal company-approved sign-in in the dedicated Chrome profile, verify the dashboard, close Chrome, and press Enter in the setup terminal.
+
+Run `python setup_profile.py`, complete the company-approved sign-in in the dedicated Chrome profile, verify the dashboard, close Chrome, and press Enter.
+
+## Reporting schedule
+
+The reporter uses India Standard Time (`Asia/Kolkata`) and runs every day at:
+
+- 12:00 AM
+- 03:00 AM
+- 06:00 AM
+- 09:00 AM
+- 12:00 PM
+- 03:00 PM
+- 06:00 PM
+- 09:00 PM
+
+Run `python main.py`. Type `update` for an immediate report or `exit` to stop.
+
+## Personal WhatsApp failure alerts
+
+Create a local file named `whatsapp_recipient.txt` beside `main.py`. Put your personal WhatsApp number in international format on its only line (for example, `+91XXXXXXXXXX`). This file is ignored by Git and must never be committed.
+
+On a failed report cycle, the application:
+1. Logs the full Python exception and traceback to `logs/reporter.log`.
+2. Attempts to open and verify the personal WhatsApp conversation using the configured number.
+3. Sends a failure summary with recent log lines.
+4. Attaches `reporter.log` when available.
+
+WhatsApp Desktop must be signed in, openable, and the PC must be awake and online. Desktop UI automation is best-effort; verify alerts during initial testing.
+
+## Optional automated phone calls (Twilio)
+
+Phone calls are not active until you configure a Twilio account and a caller ID that is permitted to call your destination. Copy `.env.example` to `.env` and fill in:
+
+- `TWILIO_ACCOUNT_SID`
+- `TWILIO_AUTH_TOKEN`
+- `TWILIO_PHONE_NUMBER` (your Twilio caller ID)
+- `ALERT_PHONE_NUMBER` (your destination in E.164 format)
+
+Twilio account verification, billing, India destination permissions, and caller-ID rules may apply. The call reads a concise English failure announcement. Full error details and the log are sent via WhatsApp. Never commit `.env` or credentials.
+
+If Twilio values are absent, the phone call is skipped and logged; WhatsApp alerting is still attempted.
 
 ## Dashboard safety validation
-Each FO and IFO navigation is checked before a screenshot is accepted:
-- Final host and route must be the expected inventory dashboard and `/attention`.
-- URL must retain the correct role (FO or IFO) and city (Kolhapur).
-- Login/authentication prompts and blank/very short pages are rejected.
-- The page must expose a table/grid or recognizable dashboard content.
-- Each dashboard gets up to 3 navigation/validation attempts.
 
-FO and IFO are treated as one report transaction. Screenshots are first saved as temporary pending files. Final screenshot files are published only after BOTH dashboards pass validation. If either one fails, temporary images are deleted and the capture raises an error. The report cycle therefore stops before WhatsApp sending; it cannot send a login page or a partial/stale report.
-
-If validation rejects a genuine dashboard, check the reason in `logs/reporter.log` and inspect the dashboard's actual page content before changing validation markers.
-
-## WhatsApp group delivery
-Before every send, the script checks whether WhatsApp Desktop is already running.
-
-- If the active conversation is already **IM Team - Core**, it keeps that chat open and skips search.
-- If WhatsApp is open in another chat, it presses Ctrl+F, clears previous search text with Ctrl+A and Backspace, pastes **IM Team - Core** once, then presses Down and Enter.
-- If WhatsApp is not running, it launches WhatsApp and performs the same group check/search.
-- It verifies the group name in the active conversation header area. If verification fails, it stops without sending.
-
-This prevents repeated search text such as `IM Team - CoreIM Team - Core` and prevents sending to an unverified chat.
-
-## Manual update
-```bat
-python main.py update
-```
-Sends FO and IFO separately with captions:
-- `KOL Fo update HH:MM AM/PM`
-- `KOL IFo update HH:MM AM/PM`
-
-## Hourly mode
-```bat
-python main.py
-```
-Waits for the next hour boundary and runs at minute 00. Type `update` for an immediate report, or `exit` to stop.
+Each dashboard is checked for the expected host, route, role, configured city, authentication prompts, and recognizable dashboard content. Each gets up to three attempts. FO and IFO screenshots are published only after both pass validation.
 
 ## Operating notes
-- Keep WhatsApp Desktop signed in and Windows awake, unlocked, and online.
-- This is Windows desktop UI/clipboard automation, not the official WhatsApp Business API.
-- A submitted send action is not an independent delivery receipt. Verify messages in the group.
-- Share screenshots only with an approved company group and follow company data-handling policy.
+
+- Keep Windows awake, online, and WhatsApp Desktop signed in.
+- This uses Windows desktop UI automation, not the official WhatsApp Business API.
+- A visible WhatsApp submission is not a delivery/read receipt.
+- If the PC is off or disconnected, local failure notifications cannot be sent.
 
 ## Security
-Never commit `automation_user_data/`, browser cookies, passwords, OTPs, screenshots, logs, or `whatsapp_recipient.txt`.
+
+Never commit `automation_user_data/`, browser cookies, passwords, OTPs, screenshots, logs, `.env`, or `whatsapp_recipient.txt`.

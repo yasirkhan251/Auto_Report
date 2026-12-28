@@ -1,12 +1,16 @@
 import logging
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from zoneinfo import ZoneInfo
 
 from apscheduler.schedulers.background import BackgroundScheduler
 
-from config import LOG_DIR, LOG_FILE, SCHEDULE_MINUTE
+from config import LOG_DIR, LOG_FILE
 from screenshot import capture_all
 from whatsapp_sender import send_images
+
+TIMEZONE = "Asia/Kolkata"
+SCHEDULE_HOURS = (0, 3, 6, 9, 12, 15, 18, 21)
 
 LOG_DIR.mkdir(parents=True, exist_ok=True)
 logging.basicConfig(
@@ -15,21 +19,22 @@ logging.basicConfig(
     format="%(asctime)s | %(levelname)s | %(message)s",
 )
 
-# Run every Playwright sync-API operation on one dedicated, stable thread.
-# This avoids creating/stopping Playwright from different scheduler/terminal threads.
+# Run all Playwright sync-API operations on one dedicated, stable thread.
 _browser_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="report-browser")
 _cycle_lock = threading.Lock()
 
 
 def _execute_cycle():
-    """Actual report work; always executed on the dedicated worker thread."""
+    """Capture and send both FO and IFO reports."""
     logging.info("Starting report cycle")
     try:
         results = capture_all()
         for label, item in results.items():
             logging.info(
                 "%s screenshot saved: %s | final URL: %s",
-                label, item["path"], item["final_url"]
+                label,
+                item["path"],
+                item["final_url"],
             )
 
         send_images(results)
@@ -43,7 +48,7 @@ def _execute_cycle():
 
 
 def run_cycle():
-    """Serialize manual/hourly cycles and execute browser work on one thread."""
+    """Serialize scheduled and manual report cycles."""
     if not _cycle_lock.acquire(blocking=False):
         message = "A report cycle is already running; this request was skipped."
         logging.warning(message)
@@ -57,30 +62,48 @@ def run_cycle():
 
 
 def main():
-    scheduler = BackgroundScheduler()
+    scheduler = BackgroundScheduler(timezone=ZoneInfo(TIMEZONE))
     scheduler.add_job(
         run_cycle,
-        "cron",
-        minute=SCHEDULE_MINUTE,
-        id="hourly_report",
+        trigger="cron",
+        hour=",".join(str(hour) for hour in SCHEDULE_HOURS),
+        minute=0,
+        second=0,
+        id="scheduled_report",
         max_instances=1,
         coalesce=True,
+        misfire_grace_time=300,
     )
     scheduler.start()
 
-    job = scheduler.get_job("hourly_report")
-    next_run = job.next_run_time if job else None
-
-    print("Instawork Auto Reporter is running.")
-    print("Automatic reports are scheduled for every hour at minute 00.")
-    if next_run:
-        print(f"Next automatic report: {next_run.astimezone().strftime('%d-%m-%Y %I:%M:%S %p')}")
+    print("=" * 55)
+    print("          INSTAWORK AUTO REPORTER")
+    print("=" * 55)
+    print()
+    print("Automatic reporting schedule (IST):")
+    for hour in SCHEDULE_HOURS:
+        display_hour = hour % 12 or 12
+        suffix = "AM" if hour < 12 else "PM"
+        print(f"  {display_hour:02d}:00 {suffix}")
+    print()
+    print("Reporting frequency: Every 3 hours")
+    print(f"Timezone: {TIMEZONE}")
+    print("Automatic reporting: ENABLED")
     print()
     print("Commands:")
-    print("  update  - capture and send FO + IFO immediately")
-    print("  exit    - stop the reporter")
+    print("  update  - Send FO and IFO immediately")
+    print("  exit    - Stop the reporter")
     print()
-    print("Waiting for the next scheduled hour...")
+    print("=" * 55)
+
+    job = scheduler.get_job("scheduled_report")
+    if job and job.next_run_time:
+        print(
+            "Next automatic update: "
+            f"{job.next_run_time.strftime('%d-%m-%Y %I:%M:%S %p %Z')}"
+        )
+
+    print("\nWaiting for the next scheduled update...")
 
     try:
         while True:
@@ -96,11 +119,11 @@ def main():
             elif command:
                 print("Unknown command. Type 'update' or 'exit'.")
     except KeyboardInterrupt:
-        print("\nStopping reporter...")
+        print("\nStopping Auto Reporter...")
     finally:
         scheduler.shutdown(wait=True)
         _browser_executor.shutdown(wait=True)
-        print("Reporter stopped.")
+        print("Auto Reporter stopped.")
 
 
 if __name__ == "__main__":
